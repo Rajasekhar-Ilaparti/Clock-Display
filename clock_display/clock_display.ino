@@ -57,6 +57,12 @@ SoftDMD dmd(
 #define COLON_W   2
 #define GAP       1     // space between every element
 
+// Fine-tune if your panel looks shifted (in pixels).
+//   OFFSET_X: negative = move left,  positive = move right
+//   OFFSET_Y: negative = move up,    positive = move down
+#define OFFSET_X  0
+#define OFFSET_Y  0
+
 // ============================================================
 // 6 x 10 DIGIT FONT
 // ============================================================
@@ -157,15 +163,20 @@ void displayTime(bool colonVisible) {
   // Number of hour digits: "9:45" has 1, "12:45" has 2
   byte hourDigits = (hour >= 10) ? 2 : 1;
 
-  // Total width of the whole time string, then center it
-  //   2 digits -> 6+1+6+1+2+1+6+1+6 = 30 px  -> x starts at 1
-  //   1 digit  -> 6+1+2+1+6+1+6     = 23 px  -> x starts at 4
-  int totalW = hourDigits * (DIGIT_W + GAP)   // hour digits + gap
-             + COLON_W + GAP                  // colon + gap
-             + DIGIT_W + GAP + DIGIT_W;       // MM
+  // Space between hour and colon. With 1 hour digit it is 2 px so the
+  // total width is even (24) and the margins are exactly equal.
+  int hourGap = (hourDigits == 2) ? GAP : GAP + 1;
 
-  int x = (PANEL_W - totalW) / 2;
-  int y = (PANEL_H - DIGIT_H) / 2;            // = 3
+  // Total width of the whole time string, then center it
+  //   "12:45" -> 6+1+6+1+2+1+6+1+6 = 30 px -> x = 1  (1 px left, 1 px right)
+  //   " 9:45" -> 6+2+2+1+6+1+6     = 24 px -> x = 4  (4 px left, 4 px right)
+  int totalW = (hourDigits - 1) * (DIGIT_W + GAP)  // tens-of-hour digit
+             + DIGIT_W + hourGap                   // hour digit
+             + COLON_W + GAP                       // colon
+             + DIGIT_W + GAP + DIGIT_W;            // MM
+
+  int x = (PANEL_W - totalW) / 2 + OFFSET_X;
+  int y = (PANEL_H - DIGIT_H) / 2 + OFFSET_Y;      // = 3 (3 px top, 3 px bottom)
 
   dmd.clearScreen();
 
@@ -175,7 +186,7 @@ void displayTime(bool colonVisible) {
     x += DIGIT_W + GAP;
   }
   drawDigit(hour % 10, x, y);
-  x += DIGIT_W + GAP;
+  x += DIGIT_W + hourGap;
 
   // :
   drawColon(x, y, colonVisible);
