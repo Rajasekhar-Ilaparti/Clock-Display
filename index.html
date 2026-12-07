@@ -34,10 +34,17 @@
   .dot { width: 10px; height: 10px; border-radius: 50%; background: #555; }
   .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
   label { font-size: 14px; color: var(--muted); display: block; margin-bottom: 6px; }
-  input[type=datetime-local] {
-    width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--border);
-    background: #0f1115; color: var(--text); font-size: 16px; margin-bottom: 10px;
+  .fields { display: flex; gap: 8px; margin-bottom: 10px; }
+  .fields > div { flex: 1; min-width: 0; text-align: center; }
+  .fields > div.wide { flex: 1.5; }
+  .fields input {
+    width: 100%; padding: 12px 4px; border-radius: 10px; border: 1px solid var(--border);
+    background: #0f1115; color: var(--text); font-size: 20px; text-align: center;
   }
+  .fields input:focus { outline: none; border-color: var(--accent); }
+  .fields .ampm { padding: 12px 4px; font-size: 18px; color: var(--accent); }
+  .preview small { font-size: 22px; letter-spacing: 0; margin-left: 6px; }
+  .fields small { display: block; color: var(--muted); font-size: 11px; margin-top: 4px; }
   #log {
     font-family: monospace; font-size: 12px; background: #000; border-radius: 8px;
     padding: 10px; height: 150px; overflow-y: auto; white-space: pre-wrap; color: #9fe6b8;
@@ -72,8 +79,18 @@
   <div class="card" style="display:grid;gap:10px">
     <button class="primary" id="btnSyncNow" disabled>Sync to this device's time</button>
     <div>
-      <label for="custom">Or set a custom time</label>
-      <input type="datetime-local" id="custom" step="1">
+      <label>Or set a custom time</label>
+      <div class="fields">
+        <div><input id="cDay"   type="text" inputmode="numeric" maxlength="2"><small>Day</small></div>
+        <div><input id="cMonth" type="text" inputmode="numeric" maxlength="2"><small>Month</small></div>
+        <div class="wide"><input id="cYear" type="text" inputmode="numeric" maxlength="4"><small>Year</small></div>
+      </div>
+      <div class="fields">
+        <div><input id="cHour"  type="text" inputmode="numeric" maxlength="2"><small>Hour (1-12)</small></div>
+        <div><input id="cMin"   type="text" inputmode="numeric" maxlength="2"><small>Min</small></div>
+        <div><input id="cSec"   type="text" inputmode="numeric" maxlength="2"><small>Sec</small></div>
+        <div><button type="button" id="cAmPm" class="ampm">AM</button><small>AM / PM</small></div>
+      </div>
       <button id="btnSyncCustom" disabled>Send custom time</button>
     </div>
     <button id="btnDisconnect" disabled>Disconnect</button>
@@ -123,15 +140,32 @@ let colon = true;
 setInterval(() => {
   const d = new Date();
   colon = !colon;
-  $("preview").textContent = `${pad(d.getHours())}${colon ? ":" : " "}${pad(d.getMinutes())}`;
+  const h12 = d.getHours() % 12 || 12;
+  $("preview").innerHTML =
+    `${h12}${colon ? ":" : "&nbsp;"}${pad(d.getMinutes())}<small>${d.getHours() >= 12 ? "PM" : "AM"}</small>`;
   $("date").textContent = d.toDateString();
 }, 500);
 
-// Prefill custom input with current time
+// Prefill custom fields with current time
 (() => {
   const d = new Date();
-  $("custom").value = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  $("cDay").value = d.getDate();
+  $("cMonth").value = d.getMonth() + 1;
+  $("cYear").value = d.getFullYear();
+  $("cHour").value = d.getHours() % 12 || 12;
+  $("cAmPm").textContent = d.getHours() >= 12 ? "PM" : "AM";
+  $("cMin").value = pad(d.getMinutes());
+  $("cSec").value = "00";
 })();
+
+$("cAmPm").onclick = () =>
+  $("cAmPm").textContent = $("cAmPm").textContent === "AM" ? "PM" : "AM";
+
+// Select the whole number when tapped, so typing replaces it
+document.querySelectorAll(".fields input").forEach(el => {
+  el.addEventListener("focus", () => setTimeout(() => el.select(), 0));
+  el.addEventListener("input", () => el.value = el.value.replace(/\D/g, ""));
+});
 
 // ---------- Incoming data ----------
 function handleIncoming(text) {
@@ -214,9 +248,22 @@ $("btnSyncNow").onclick = () => {
 };
 
 $("btnSyncCustom").onclick = () => {
-  const v = $("custom").value;
-  if (!v) return log("Pick a date and time first");
-  syncTime(new Date(v));
+  const n = id => parseInt($(id).value, 10);
+  const [day, month, year, hour, min, sec] =
+    ["cDay", "cMonth", "cYear", "cHour", "cMin", "cSec"].map(n);
+
+  if ([day, month, year, hour, min, sec].some(isNaN)) return log("Fill in all the boxes");
+  if (year < 2000 || year > 2099) return log("Year must be 2000-2099");
+  if (month < 1 || month > 12)    return log("Month must be 1-12");
+  if (hour < 1 || hour > 12 || min > 59 || sec > 59) return log("Time must be 1-12 : 0-59 : 0-59");
+
+  // Convert to 24-hour for the clock (12 AM -> 0, 12 PM -> 12)
+  const hour24 = (hour % 12) + ($("cAmPm").textContent === "PM" ? 12 : 0);
+
+  const d = new Date(year, month - 1, day, hour24, min, sec);
+  if (d.getDate() !== day) return log("That date doesn't exist");
+
+  syncTime(d);
 };
 
 // ---------- Disconnect ----------
